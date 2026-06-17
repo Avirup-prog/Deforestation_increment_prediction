@@ -1,537 +1,443 @@
-import streamlit as st
-import pandas as pd
-import numpy as np
-from sklearn.linear_model import LinearRegression
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import r2_score, mean_absolute_error, mean_squared_error
-from collections import defaultdict
-import csv, os, io
+"""
+Deforestation Increment Predictor
+Streamlit UI for the Logistic Regression model built in Deforestation_Prediction.ipynb
+SRN: PES1PG25CA014 | Name: Ajay V Mamledeshpande | Domain: Agriculture | SDG 15 - Life on Land
+"""
 
-# ── Page Config ───────────────────────────────────────────────────────────────
+import numpy as np
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+
+# ──────────────────────────────────────────────────────────────────────────
+# PAGE CONFIG & STYLE
+# ──────────────────────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="Deforestation Predictor",
+    page_title="Deforestation Increment Predictor",
     page_icon="🌳",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# ── Theme ─────────────────────────────────────────────────────────────────────
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@300;400;500&display=swap');
+st.markdown(
+    """
+    <style>
+        .stApp { background-color: #f6f8f4; }
+        .main-header {
+            font-size: 2.1rem; font-weight: 800; color: #1b4332;
+            margin-bottom: 0.1rem;
+        }
+        .sub-header { color: #52796f; font-size: 1.0rem; margin-bottom: 1.4rem; }
+        .metric-card {
+            background: #ffffff; border-radius: 14px; padding: 1.1rem 1.3rem;
+            border: 1px solid #d8e2dc; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+        }
+        .result-high {
+            background: linear-gradient(135deg,#7f1d1d,#b91c1c); color:white;
+            border-radius:16px; padding:1.6rem; text-align:center;
+        }
+        .result-high h2, .result-high h3, .result-high p { color: white !important; }
+        .result-low {
+            background: linear-gradient(135deg,#1b4332,#2d6a4f); color:white;
+            border-radius:16px; padding:1.6rem; text-align:center;
+        }
+        .result-low h2, .result-low h3, .result-low p { color: white !important; }
 
-/* Root palette */
-:root {
-    --crimson:     #C0392B;
-    --rose:        #E74C3C;
-    --blush:       #FADBD8;
-    --soft-red:    #F9EBEA;
-    --deep-red:    #922B21;
-    --charcoal:    #2C2C2C;
-    --muted:       #7F8C8D;
-    --white:       #FFFFFF;
-    --offwhite:    #FDF9F9;
-    --border:      #F1A9A0;
-}
+        /* Sidebar */
+        section[data-testid="stSidebar"] { background-color: #eef3ea; }
+        section[data-testid="stSidebar"] * { color: #1b4332 !important; }
+        section[data-testid="stSidebar"] .stRadio label { color: #2d4a3e !important; }
+        section[data-testid="stSidebar"] [data-testid="stMetricValue"] { color: #1b4332 !important; }
+        section[data-testid="stSidebar"] [data-testid="stMetricLabel"] { color: #52796f !important; }
+        section[data-testid="stSidebar"] .stCaption, section[data-testid="stSidebar"] small { color: #52796f !important; }
 
-/* Global */
-html, body, [class*="css"] {
-    font-family: 'DM Sans', sans-serif;
-    background-color: var(--offwhite) !important;
-    color: var(--charcoal) !important;
-}
-.stApp { background-color: var(--offwhite) !important; }
+        /* Main content */
+        div[data-testid="stMetricValue"] { color: #1b4332; }
+        div[data-testid="stMetricLabel"] { color: #52796f; }
+        h1, h2, h3 { color: #1b4332; }
+        p, label, .stMarkdown { color: #2d3b34; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
-/* Sidebar */
-section[data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #922B21 0%, #C0392B 60%, #E74C3C 100%) !important;
-}
-section[data-testid="stSidebar"] * {
-    color: #fff !important;
-}
-section[data-testid="stSidebar"] .stSelectbox label,
-section[data-testid="stSidebar"] .stSlider label,
-section[data-testid="stSidebar"] .stNumberInput label {
-    color: #FADBD8 !important;
-    font-weight: 500;
-}
-section[data-testid="stSidebar"] h1,
-section[data-testid="stSidebar"] h2,
-section[data-testid="stSidebar"] h3 {
-    color: #fff !important;
-}
-
-/* Header */
-.main-header {
-    background: linear-gradient(135deg, #922B21 0%, #C0392B 50%, #E74C3C 100%);
-    border-radius: 16px;
-    padding: 2rem 2.5rem;
-    margin-bottom: 2rem;
-    box-shadow: 0 8px 32px rgba(192,57,43,0.25);
-}
-.main-header h1 {
-    font-family: 'Playfair Display', serif;
-    color: #fff !important;
-    font-size: 2.4rem;
-    margin: 0 0 0.3rem 0;
-    letter-spacing: -0.5px;
-}
-.main-header p {
-    color: #FADBD8 !important;
-    font-size: 1rem;
-    margin: 0;
-    font-weight: 300;
-}
-
-/* Metric cards */
-.metric-card {
-    background: var(--white);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 1.4rem 1.6rem;
-    box-shadow: 0 2px 12px rgba(192,57,43,0.08);
-    transition: box-shadow 0.2s;
-    margin-bottom: 0.5rem;
-}
-.metric-card:hover { box-shadow: 0 6px 24px rgba(192,57,43,0.15); }
-.metric-label {
-    font-size: 0.78rem;
-    font-weight: 500;
-    color: var(--muted);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-}
-.metric-value {
-    font-family: 'Playfair Display', serif;
-    font-size: 2.2rem;
-    font-weight: 700;
-    color: var(--crimson);
-    line-height: 1.1;
-    margin: 0.3rem 0 0 0;
-}
-.metric-sub {
-    font-size: 0.78rem;
-    color: var(--muted);
-    margin-top: 0.2rem;
-}
-
-/* Section headers */
-.section-title {
-    font-family: 'Playfair Display', serif;
-    font-size: 1.4rem;
-    color: var(--deep-red);
-    border-left: 4px solid var(--rose);
-    padding-left: 0.8rem;
-    margin: 2rem 0 1rem 0;
-}
-
-/* Prediction result */
-.prediction-box {
-    background: linear-gradient(135deg, #922B21, #E74C3C);
-    border-radius: 16px;
-    padding: 2rem;
-    text-align: center;
-    box-shadow: 0 8px 32px rgba(192,57,43,0.3);
-}
-.prediction-box .pred-label {
-    color: #FADBD8;
-    font-size: 0.9rem;
-    font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-}
-.prediction-box .pred-value {
-    font-family: 'Playfair Display', serif;
-    font-size: 3.5rem;
-    color: #fff;
-    font-weight: 700;
-    line-height: 1.1;
-}
-.prediction-box .pred-unit {
-    color: #FADBD8;
-    font-size: 0.9rem;
-}
-
-/* Tables */
-.stDataFrame { border-radius: 12px; overflow: hidden; }
-
-/* Buttons */
-.stButton > button {
-    background: linear-gradient(135deg, #C0392B, #E74C3C) !important;
-    color: white !important;
-    border: none !important;
-    border-radius: 10px !important;
-    padding: 0.6rem 1.8rem !important;
-    font-weight: 500 !important;
-    font-size: 0.95rem !important;
-    transition: all 0.2s !important;
-    box-shadow: 0 4px 16px rgba(192,57,43,0.3) !important;
-}
-.stButton > button:hover {
-    transform: translateY(-1px) !important;
-    box-shadow: 0 6px 24px rgba(192,57,43,0.4) !important;
-}
-
-/* Info / success boxes */
-.stAlert { border-radius: 12px !important; border-left: 4px solid var(--rose) !important; }
-
-/* Tabs */
-.stTabs [data-baseweb="tab-list"] { gap: 8px; }
-.stTabs [data-baseweb="tab"] {
-    border-radius: 8px 8px 0 0 !important;
-    background: var(--blush) !important;
-    color: var(--deep-red) !important;
-    font-weight: 500 !important;
-}
-.stTabs [aria-selected="true"] {
-    background: var(--crimson) !important;
-    color: white !important;
-}
-
-/* Slider accent */
-.stSlider [data-baseweb="slider"] div[role="slider"] {
-    background: var(--crimson) !important;
-}
-
-div[data-testid="stMetricValue"] { color: var(--crimson) !important; font-family: 'Playfair Display', serif !important; }
-</style>
-""", unsafe_allow_html=True)
+FEATURES = [
+    "area", "desmatado", "floresta", "nuvem", "nao_floresta", "hidrografia",
+    "deforested_ratio", "forest_ratio", "cloud_ratio", "non_forest_ratio",
+]
+RAW_COLS = ["area", "desmatado", "floresta", "nuvem", "nao_floresta", "hidrografia"]
 
 
-# ── Data Loading & Engineering ────────────────────────────────────────────────
+# ──────────────────────────────────────────────────────────────────────────
+# DATA LOADING & PREPROCESSING (mirrors notebook Cells 2-7)
+# ──────────────────────────────────────────────────────────────────────────
 @st.cache_data
-def load_and_engineer():
-    base = os.path.dirname(__file__)
+def load_data():
+    df = pd.read_csv("data.csv")
+    counties = pd.read_csv("Counties.csv", sep=";", encoding="utf-8-sig")
+    counties.columns = ["microrregiao", "id_municipio"]
+    states = pd.read_csv("states.csv")
 
-    def try_paths(filename):
-        candidates = [
-            os.path.join(base, filename),
-            os.path.join("/mnt/user-data/uploads", filename),
-            filename,
-        ]
-        for p in candidates:
-            if os.path.exists(p):
-                return p
-        return None
+    df["estados_id"] = df["id_municipio"].astype(str).str[:2].astype(int)
+    df = df.merge(counties, on="id_municipio", how="left")
+    df = df.merge(states, on="estados_id", how="left")
 
-    data_path    = try_paths("data.csv")
-    county_path  = try_paths("Counties.csv")
-    state_path   = try_paths("states.csv")
+    df.dropna(subset=["incremento"], inplace=True)
+    df.reset_index(drop=True, inplace=True)
 
-    if not data_path:
-        return None, "data.csv not found. Place it next to app.py."
+    df["deforested_ratio"] = df["desmatado"] / df["area"]
+    df["forest_ratio"] = df["floresta"] / df["area"]
+    df["cloud_ratio"] = df["nuvem"] / df["area"]
+    df["non_forest_ratio"] = df["nao_floresta"] / df["area"]
 
-    with open(data_path) as f:
-        rows = list(csv.DictReader(f))
-
-    # Drop rows with missing target
-    clean = [r for r in rows if r['incremento'].strip() != '']
-
-    county_map, state_map = {}, {}
-    if county_path:
-        with open(county_path, encoding='utf-8-sig') as f:
-            for r in csv.DictReader(f, delimiter=';'):
-                keys = list(r.keys())
-                county_map[r[keys[1]].strip()] = r[keys[0]].strip()
-
-    if state_path:
-        with open(state_path, encoding='utf-8-sig') as f:
-            for r in csv.DictReader(f):
-                state_map[r['estados_id'].strip()] = r['Estados'].strip()
-
-    enriched = []
-    for r in clean:
-        mid = r['id_municipio'].strip()
-        enriched.append({
-            'ano': int(r['ano']),
-            'id_municipio': int(mid),
-            'microrregiao': county_map.get(mid, 'Unknown'),
-            'estado': state_map.get(mid[:2], 'Unknown'),
-            'area': float(r['area']),
-            'desmatado': float(r['desmatado']),
-            'incremento': float(r['incremento']),
-            'floresta': float(r['floresta']),
-            'nuvem': float(r['nuvem']),
-            'nao_observado': float(r['nao_observado']),
-            'nao_floresta': float(r['nao_floresta']),
-            'hidrografia': float(r['hidrografia']),
-        })
-
-    enriched.sort(key=lambda x: (x['id_municipio'], x['ano']))
-    muni_history = defaultdict(list)
-    final = []
-    for r in enriched:
-        mid = r['id_municipio']
-        hist = muni_history[mid]
-        r['forest_ratio']      = r['floresta'] / r['area'] if r['area'] else 0
-        r['deforested_ratio']  = r['desmatado'] / r['area'] if r['area'] else 0
-        r['cloud_ratio']       = r['nuvem'] / r['area'] if r['area'] else 0
-        r['lag1_incremento']   = hist[-1]['incremento'] if len(hist) >= 1 else np.nan
-        r['lag2_incremento']   = hist[-2]['incremento'] if len(hist) >= 2 else np.nan
-        r['rolling3_mean']     = sum(h['incremento'] for h in hist[-3:]) / min(len(hist), 3) if hist else np.nan
-        r['yoy_forest_change'] = r['floresta'] - hist[-1]['floresta'] if hist else np.nan
-        hist.append(r)
-        final.append(r)
-
-    df = pd.DataFrame(final)
-    return df, None
+    median_inc = df["incremento"].median()
+    df["target"] = (df["incremento"] > median_inc).astype(int)
+    return df, median_inc
 
 
 @st.cache_resource
 def train_model(df):
-    features = [
-        'area', 'desmatado', 'floresta', 'nuvem', 'nao_floresta', 'hidrografia',
-        'forest_ratio', 'deforested_ratio', 'cloud_ratio',
-        'lag1_incremento', 'lag2_incremento', 'rolling3_mean', 'yoy_forest_change'
-    ]
-    df_m = df.dropna(subset=features)
-    X = df_m[features]
-    y = df_m['incremento']
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
-    model = LinearRegression()
-    model.fit(X_train, y_train)
-    y_pred = model.predict(X_test)
-    metrics = {
-        'r2':   round(r2_score(y_test, y_pred), 4),
-        'mae':  round(mean_absolute_error(y_test, y_pred), 4),
-        'rmse': round(float(np.sqrt(mean_squared_error(y_test, y_pred))), 4),
-        'train_size': len(X_train),
-        'test_size':  len(X_test),
+    X = df[FEATURES]
+    y = df["target"]
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=42
+    )
+
+    scaler = StandardScaler()
+    X_train_scaled = scaler.fit_transform(X_train)
+    X_test_scaled = scaler.transform(X_test)
+
+    model = LogisticRegression(max_iter=1000, random_state=42)
+    model.fit(X_train_scaled, y_train)
+
+    y_pred = model.predict(X_test_scaled)
+    acc = accuracy_score(y_test, y_pred)
+    report = classification_report(
+        y_test, y_pred, target_names=["Low", "High"], output_dict=True
+    )
+    cm = confusion_matrix(y_test, y_pred)
+    return model, scaler, acc, report, cm
+
+
+def build_feature_row(area, desmatado, floresta, nuvem, nao_floresta, hidrografia):
+    area_safe = area if area > 0 else 1e-6
+    row = {
+        "area": area,
+        "desmatado": desmatado,
+        "floresta": floresta,
+        "nuvem": nuvem,
+        "nao_floresta": nao_floresta,
+        "hidrografia": hidrografia,
+        "deforested_ratio": desmatado / area_safe,
+        "forest_ratio": floresta / area_safe,
+        "cloud_ratio": nuvem / area_safe,
+        "non_forest_ratio": nao_floresta / area_safe,
     }
-    return model, features, metrics, X_test, y_test, y_pred
+    return pd.DataFrame([row])[FEATURES]
 
 
-# ── Load Data ─────────────────────────────────────────────────────────────────
-df, err = load_and_engineer()
+df, median_inc = load_data()
+model, scaler, acc, report, cm = train_model(df)
+stats = df[RAW_COLS].describe()
 
-# ── Header ────────────────────────────────────────────────────────────────────
-st.markdown("""
-<div class="main-header">
-    <h1>🌳 Deforestation Increment Predictor</h1>
-    <p>Amazon Basin · PRODES Dataset · SDG 15 – Life on Land · ML Mini Project by Ajay V Mamledeshpande</p>
-</div>
-""", unsafe_allow_html=True)
-
-if err or df is None:
-    st.error(f"⚠️ {err or 'Could not load data.'}")
-    st.info("Make sure `data.csv`, `Counties.csv`, and `states.csv` are in the same folder as `app.py`.")
-    st.stop()
-
-model, features, metrics, X_test, y_test, y_pred = train_model(df)
-
-# ── Sidebar ────────────────────────────────────────────────────────────────────
-with st.sidebar:
-    st.markdown("## 🔍 Predict Deforestation")
-    st.markdown("---")
-
-    states = sorted(df['estado'].unique())
-    sel_state = st.selectbox("State", states)
-
-    munis_in_state = sorted(df[df['estado'] == sel_state]['microrregiao'].unique())
-    sel_muni = st.selectbox("Micro-region", munis_in_state)
-
-    muni_df = df[df['microrregiao'] == sel_muni]
-    last_row = muni_df.sort_values('ano').iloc[-1]
-
-    st.markdown("### Input Features")
-    area       = st.number_input("Total Area (km²)",     value=float(last_row['area']),      min_value=0.0, format="%.1f")
-    desmatado  = st.number_input("Deforested Area (km²)", value=float(last_row['desmatado']),  min_value=0.0, format="%.1f")
-    floresta   = st.number_input("Forest Area (km²)",     value=float(last_row['floresta']),   min_value=0.0, format="%.1f")
-    nuvem      = st.number_input("Cloud Cover (km²)",     value=float(last_row['nuvem']),      min_value=0.0, format="%.1f")
-    nao_flo    = st.number_input("Non-Forest (km²)",       value=float(last_row['nao_floresta']),min_value=0.0, format="%.1f")
-    hidro      = st.number_input("Water Bodies (km²)",    value=float(last_row['hidrografia']),min_value=0.0, format="%.1f")
-
-    st.markdown("### Temporal Features")
-    lag1 = st.number_input("Lag-1 Increment (km²)", value=float(last_row.get('lag1_incremento') or 0), format="%.2f")
-    lag2 = st.number_input("Lag-2 Increment (km²)", value=float(last_row.get('lag2_incremento') or 0), format="%.2f")
-    roll = st.number_input("3-Year Rolling Mean",   value=float(last_row.get('rolling3_mean') or 0),    format="%.2f")
-    yoy  = st.number_input("YoY Forest Change (km²)", value=float(last_row.get('yoy_forest_change') or 0), format="%.2f")
-
-    predict_btn = st.button("🔮 Predict Now", use_container_width=True)
-
-
-# ── Tabs ──────────────────────────────────────────────────────────────────────
-tab1, tab2, tab3, tab4 = st.tabs(["📊 Overview", "🤖 Model Performance", "🔮 Prediction", "📋 Dataset"])
-
-# ────────────────────────────────────────────────────
-# TAB 1 — Overview
-# ────────────────────────────────────────────────────
-with tab1:
-    st.markdown('<p class="section-title">Dataset Summary</p>', unsafe_allow_html=True)
-
-    c1, c2, c3, c4 = st.columns(4)
-    with c1:
-        st.markdown(f"""<div class="metric-card">
-            <div class="metric-label">Total Records</div>
-            <div class="metric-value">{len(df):,}</div>
-            <div class="metric-sub">After cleaning</div>
-        </div>""", unsafe_allow_html=True)
-    with c2:
-        st.markdown(f"""<div class="metric-card">
-            <div class="metric-label">Municipalities</div>
-            <div class="metric-value">{df['id_municipio'].nunique()}</div>
-            <div class="metric-sub">Unique regions</div>
-        </div>""", unsafe_allow_html=True)
-    with c3:
-        st.markdown(f"""<div class="metric-card">
-            <div class="metric-label">Year Range</div>
-            <div class="metric-value">{df['ano'].min()}–{df['ano'].max()}</div>
-            <div class="metric-sub">{df['ano'].nunique()} years</div>
-        </div>""", unsafe_allow_html=True)
-    with c4:
-        st.markdown(f"""<div class="metric-card">
-            <div class="metric-label">Avg Increment</div>
-            <div class="metric-value">{df['incremento'].mean():.1f}</div>
-            <div class="metric-sub">km² / year</div>
-        </div>""", unsafe_allow_html=True)
-
-    st.markdown('<p class="section-title">Annual Deforestation Trend (Amazon-wide)</p>', unsafe_allow_html=True)
-    annual = df.groupby('ano')['incremento'].sum().reset_index()
-    annual.columns = ['Year', 'Total Increment (km²)']
-    st.line_chart(annual.set_index('Year'), color="#C0392B")
-
-    col_l, col_r = st.columns(2)
-    with col_l:
-        st.markdown('<p class="section-title">By State</p>', unsafe_allow_html=True)
-        state_agg = df.groupby('estado')['incremento'].sum().sort_values(ascending=False).reset_index()
-        state_agg.columns = ['State', 'Total Increment (km²)']
-        st.bar_chart(state_agg.set_index('State'), color="#E74C3C")
-    with col_r:
-        st.markdown('<p class="section-title">Engineered Features Preview</p>', unsafe_allow_html=True)
-        eng_cols = ['ano','estado','microrregiao','incremento','forest_ratio','deforested_ratio','lag1_incremento','rolling3_mean']
-        st.dataframe(df[eng_cols].dropna().tail(10).reset_index(drop=True), use_container_width=True)
-
-# ────────────────────────────────────────────────────
-# TAB 2 — Model Performance
-# ────────────────────────────────────────────────────
-with tab2:
-    st.markdown('<p class="section-title">Linear Regression · Model Metrics</p>', unsafe_allow_html=True)
-
-    m1, m2, m3 = st.columns(3)
-    with m1:
-        st.markdown(f"""<div class="metric-card">
-            <div class="metric-label">R² Score</div>
-            <div class="metric-value">{metrics['r2']}</div>
-            <div class="metric-sub">Variance explained</div>
-        </div>""", unsafe_allow_html=True)
-    with m2:
-        st.markdown(f"""<div class="metric-card">
-            <div class="metric-label">MAE</div>
-            <div class="metric-value">{metrics['mae']}</div>
-            <div class="metric-sub">km² average error</div>
-        </div>""", unsafe_allow_html=True)
-    with m3:
-        st.markdown(f"""<div class="metric-card">
-            <div class="metric-label">RMSE</div>
-            <div class="metric-value">{metrics['rmse']}</div>
-            <div class="metric-sub">Root mean squared error</div>
-        </div>""", unsafe_allow_html=True)
-
-    st.markdown('<p class="section-title">Actual vs Predicted (Test Set Sample)</p>', unsafe_allow_html=True)
-    sample_n = min(200, len(y_test))
-    idx = np.random.default_rng(0).choice(len(y_test), sample_n, replace=False)
-    compare_df = pd.DataFrame({
-        'Actual':    np.array(y_test)[idx],
-        'Predicted': y_pred[idx],
-    }).reset_index(drop=True)
-    st.line_chart(compare_df, color=["#C0392B", "#922B21"])
-
-    st.markdown('<p class="section-title">Feature Coefficients</p>', unsafe_allow_html=True)
-    coef_df = pd.DataFrame({'Feature': features, 'Coefficient': model.coef_})
-    coef_df = coef_df.reindex(coef_df['Coefficient'].abs().sort_values(ascending=False).index)
-    st.dataframe(coef_df.style.background_gradient(subset=['Coefficient'], cmap='RdYlGn'), use_container_width=True)
-
-    st.markdown('<p class="section-title">Residual Distribution</p>', unsafe_allow_html=True)
-    residuals = np.array(y_test) - y_pred
-    res_df = pd.DataFrame({'Residuals (Actual − Predicted)': residuals})
-    st.bar_chart(res_df['Residuals (Actual − Predicted)'].value_counts(bins=40).sort_index(), color="#E74C3C")
-
-# ────────────────────────────────────────────────────
-# TAB 3 — Prediction
-# ────────────────────────────────────────────────────
-with tab3:
-    st.markdown('<p class="section-title">Make a Prediction</p>', unsafe_allow_html=True)
-
-    fr  = floresta / area if area else 0
-    dr  = desmatado / area if area else 0
-    cr  = nuvem / area if area else 0
-
-    input_data = pd.DataFrame([{
-        'area': area, 'desmatado': desmatado, 'floresta': floresta,
-        'nuvem': nuvem, 'nao_floresta': nao_flo, 'hidrografia': hidro,
-        'forest_ratio': fr, 'deforested_ratio': dr, 'cloud_ratio': cr,
-        'lag1_incremento': lag1, 'lag2_incremento': lag2,
-        'rolling3_mean': roll, 'yoy_forest_change': yoy,
-    }])
-
-    if predict_btn:
-        prediction = model.predict(input_data)[0]
-        prediction = max(0, prediction)
-
-        st.markdown(f"""
-        <div class="prediction-box">
-            <div class="pred-label">Predicted Deforestation Increment</div>
-            <div class="pred-value">{prediction:.2f}</div>
-            <div class="pred-unit">km² · {sel_muni} · {sel_state}</div>
-        </div>
-        """, unsafe_allow_html=True)
-
-        st.markdown("")
-        col_a, col_b = st.columns(2)
-        with col_a:
-            severity = "🟢 Low" if prediction < 10 else ("🟡 Moderate" if prediction < 50 else "🔴 High")
-            st.info(f"**Severity Level:** {severity}")
-        with col_b:
-            hist_avg = df[df['microrregiao'] == sel_muni]['incremento'].mean()
-            delta = prediction - hist_avg
-            sign = "+" if delta >= 0 else ""
-            st.info(f"**vs Historical Avg:** {sign}{delta:.2f} km² (avg: {hist_avg:.2f})")
-
-        st.markdown('<p class="section-title">Historical Trend for Selected Region</p>', unsafe_allow_html=True)
-        hist_trend = muni_df[['ano', 'incremento']].sort_values('ano').set_index('ano')
-        hist_trend.columns = ['Deforestation Increment (km²)']
-        st.line_chart(hist_trend, color="#C0392B")
-
-    else:
-        st.info("👈 Configure inputs in the sidebar and click **Predict Now** to see results.")
-        st.markdown('<p class="section-title">Historical Trend for Selected Region</p>', unsafe_allow_html=True)
-        hist_trend = muni_df[['ano', 'incremento']].sort_values('ano').set_index('ano')
-        hist_trend.columns = ['Deforestation Increment (km²)']
-        st.line_chart(hist_trend, color="#C0392B")
-
-# ────────────────────────────────────────────────────
-# TAB 4 — Dataset
-# ────────────────────────────────────────────────────
-with tab4:
-    st.markdown('<p class="section-title">Engineered Dataset</p>', unsafe_allow_html=True)
-
-    col_f, col_s = st.columns([2, 1])
-    with col_f:
-        search = st.text_input("🔎 Filter by state or micro-region", "")
-    with col_s:
-        year_filter = st.selectbox("Filter by Year", ["All"] + sorted(df['ano'].unique().tolist(), reverse=True))
-
-    display_df = df.copy()
-    if search:
-        mask = (display_df['estado'].str.contains(search, case=False, na=False) |
-                display_df['microrregiao'].str.contains(search, case=False, na=False))
-        display_df = display_df[mask]
-    if year_filter != "All":
-        display_df = display_df[display_df['ano'] == int(year_filter)]
-
-    st.markdown(f"Showing **{len(display_df):,}** rows")
-    show_cols = ['ano','estado','microrregiao','area','desmatado','floresta','incremento',
-                 'forest_ratio','deforested_ratio','lag1_incremento','rolling3_mean','yoy_forest_change']
-    st.dataframe(display_df[show_cols].reset_index(drop=True), use_container_width=True, height=450)
-
-    csv_bytes = display_df.to_csv(index=False).encode('utf-8')
-    st.download_button("⬇️ Download Filtered Dataset", csv_bytes, "deforestation_engineered.csv", "text/csv")
-
-# ── Footer ────────────────────────────────────────────────────────────────────
-st.markdown("---")
-st.markdown(
-    "<p style='text-align:center; color:#C0392B; font-size:0.82rem;'>"
-    "🌿 Deforestation Increment Predictor · PES1PG25CA014 · Ajay V Mamledeshpande · SDG 15 – Life on Land"
-    "</p>",
-    unsafe_allow_html=True
+# ──────────────────────────────────────────────────────────────────────────
+# SIDEBAR NAVIGATION
+# ──────────────────────────────────────────────────────────────────────────
+st.sidebar.markdown("## 🌳 Navigation")
+page = st.sidebar.radio(
+    "Go to",
+    ["🔮 Predict", "📊 Model Performance", "🔍 Data Explorer", "ℹ️ About"],
+    label_visibility="collapsed",
 )
+
+st.sidebar.divider()
+st.sidebar.markdown("### Dataset snapshot")
+st.sidebar.metric("Municipality-years", f"{len(df):,}")
+st.sidebar.metric("Years covered", f"{int(df['ano'].min())}–{int(df['ano'].max())}")
+st.sidebar.metric("States", f"{df['Estados'].nunique()}")
+st.sidebar.caption(
+    f"Target split at the median annual increment: **{median_inc:.2f} km²**. "
+    "Above → High, at or below → Low."
+)
+
+st.markdown(
+    '<div class="main-header">🌳 Deforestation Increment Predictor</div>'
+    '<div class="sub-header">Logistic Regression classifier · Brazilian municipalities · SDG 15 — Life on Land</div>',
+    unsafe_allow_html=True,
+)
+
+# ──────────────────────────────────────────────────────────────────────────
+# PAGE: PREDICT
+# ──────────────────────────────────────────────────────────────────────────
+if page == "🔮 Predict":
+    left, right = st.columns([1.15, 1], gap="large")
+
+    with left:
+        st.subheader("Input land-cover measurements")
+
+        mode = st.radio(
+            "Fill values from",
+            ["Manual entry", "An existing municipality"],
+            horizontal=True,
+        )
+
+        defaults = {c: float(stats.loc["50%", c]) for c in RAW_COLS}
+
+        if mode == "An existing municipality":
+            state_choice = st.selectbox(
+                "State", sorted(df["Estados"].dropna().unique())
+            )
+            sub = df[df["Estados"] == state_choice]
+            muni_choice = st.selectbox(
+                "Municipality (micro-region) / year",
+                sub.apply(
+                    lambda r: f"{r['microrregiao']} — {int(r['id_municipio'])} ({int(r['ano'])})",
+                    axis=1,
+                ),
+            )
+            row = sub.iloc[
+                sub.apply(
+                    lambda r: f"{r['microrregiao']} — {int(r['id_municipio'])} ({int(r['ano'])})",
+                    axis=1,
+                ).tolist().index(muni_choice)
+            ]
+            defaults = {c: float(row[c]) for c in RAW_COLS}
+            st.caption(
+                f"Actual recorded increment for this record: **{row['incremento']:.2f} km²** "
+                f"→ historically **{'High' if row['target'] == 1 else 'Low'}**."
+            )
+
+        c1, c2 = st.columns(2)
+        with c1:
+            area = st.number_input(
+                "Total area (km²)", min_value=1.0, value=max(defaults["area"], 1.0),
+                step=10.0,
+            )
+            desmatado = st.number_input(
+                "Already deforested area — desmatado (km²)",
+                min_value=0.0, value=defaults["desmatado"], step=5.0,
+            )
+            floresta = st.number_input(
+                "Remaining forest — floresta (km²)",
+                min_value=0.0, value=defaults["floresta"], step=5.0,
+            )
+        with c2:
+            nuvem = st.number_input(
+                "Cloud-covered area — nuvem (km²)",
+                min_value=0.0, value=defaults["nuvem"], step=1.0,
+            )
+            nao_floresta = st.number_input(
+                "Non-forest land — nao_floresta (km²)",
+                min_value=0.0, value=defaults["nao_floresta"], step=5.0,
+            )
+            hidrografia = st.number_input(
+                "Water bodies — hidrografia (km²)",
+                min_value=0.0, value=defaults["hidrografia"], step=1.0,
+            )
+
+        component_sum = desmatado + floresta + nuvem + nao_floresta
+        if component_sum > area:
+            st.warning(
+                f"The components add up to {component_sum:,.1f} km², which exceeds the "
+                f"total area of {area:,.1f} km². Predictions will still run, but consider "
+                "adjusting the values for a realistic scenario."
+            )
+
+        predict_clicked = st.button("Predict deforestation increment class", type="primary")
+
+    with right:
+        st.subheader("Prediction")
+        if predict_clicked:
+            sample = build_feature_row(area, desmatado, floresta, nuvem, nao_floresta, hidrografia)
+            sample_scaled = scaler.transform(sample)
+            pred = model.predict(sample_scaled)[0]
+            proba = model.predict_proba(sample_scaled)[0]
+            high_prob = proba[1]
+
+            if pred == 1:
+                st.markdown(
+                    f'<div class="result-high"><h2>⚠️ HIGH</h2>'
+                    f'<p>Predicted to exceed the median annual increment '
+                    f'({median_inc:.2f} km²)</p>'
+                    f'<h3>{high_prob*100:.1f}% confidence</h3></div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(
+                    f'<div class="result-low"><h2>✅ LOW</h2>'
+                    f'<p>Predicted at or below the median annual increment '
+                    f'({median_inc:.2f} km²)</p>'
+                    f'<h3>{(1-high_prob)*100:.1f}% confidence</h3></div>',
+                    unsafe_allow_html=True,
+                )
+
+            fig = go.Figure(
+                go.Indicator(
+                    mode="gauge+number",
+                    value=high_prob * 100,
+                    number={"suffix": "%"},
+                    title={"text": "Probability of HIGH deforestation increment"},
+                    gauge={
+                        "axis": {"range": [0, 100]},
+                        "bar": {"color": "#b91c1c" if pred == 1 else "#2d6a4f"},
+                        "steps": [
+                            {"range": [0, 50], "color": "#d8f3dc"},
+                            {"range": [50, 100], "color": "#fde2e1"},
+                        ],
+                        "threshold": {
+                            "line": {"color": "black", "width": 3},
+                            "thickness": 0.8,
+                            "value": 50,
+                        },
+                    },
+                )
+            )
+            fig.update_layout(height=300, margin=dict(t=60, b=10, l=20, r=20))
+            st.plotly_chart(fig, use_container_width=True)
+
+            with st.expander("See engineered features sent to the model"):
+                st.dataframe(sample.style.format("{:.4f}"), use_container_width=True)
+        else:
+            st.info("Enter the land-cover measurements on the left, then click **Predict**.")
+
+# ──────────────────────────────────────────────────────────────────────────
+# PAGE: MODEL PERFORMANCE
+# ──────────────────────────────────────────────────────────────────────────
+elif page == "📊 Model Performance":
+    st.subheader("Held-out test set performance (20% split, random_state=42)")
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Accuracy", f"{acc*100:.2f}%")
+    m2.metric("Precision (High)", f"{report['High']['precision']*100:.1f}%")
+    m3.metric("Recall (High)", f"{report['High']['recall']*100:.1f}%")
+    m4.metric("F1-score (High)", f"{report['High']['f1-score']*100:.1f}%")
+
+    col1, col2 = st.columns(2, gap="large")
+
+    with col1:
+        st.markdown("##### Confusion matrix")
+        cm_fig = px.imshow(
+            cm, text_auto=True, color_continuous_scale="Greens",
+            x=["Pred: Low", "Pred: High"], y=["Actual: Low", "Actual: High"],
+        )
+        cm_fig.update_layout(height=380, coloraxis_showscale=False)
+        st.plotly_chart(cm_fig, use_container_width=True)
+
+    with col2:
+        st.markdown("##### Classification report")
+        rep_df = pd.DataFrame(report).T.drop(index=["accuracy"], errors="ignore")
+        st.dataframe(
+            rep_df.style.format({"precision": "{:.3f}", "recall": "{:.3f}",
+                                   "f1-score": "{:.3f}", "support": "{:.0f}"}),
+            use_container_width=True, height=220,
+        )
+        st.caption(
+            "Class **Low** = increment at or below the dataset median; "
+            "**High** = above the median."
+        )
+
+    st.markdown("##### Feature coefficients (standardized)")
+    coeff_df = pd.DataFrame(
+        {"Feature": FEATURES, "Coefficient": model.coef_[0]}
+    ).sort_values("Coefficient", key=abs, ascending=True)
+    coeff_fig = px.bar(
+        coeff_df, x="Coefficient", y="Feature", orientation="h",
+        color="Coefficient", color_continuous_scale="RdYlGn_r",
+    )
+    coeff_fig.update_layout(height=420, coloraxis_showscale=False)
+    st.plotly_chart(coeff_fig, use_container_width=True)
+    st.caption(
+        "Coefficients act on standardized (z-scored) features, so magnitude reflects "
+        "relative influence on the log-odds of a **High** prediction; sign shows direction."
+    )
+
+# ──────────────────────────────────────────────────────────────────────────
+# PAGE: DATA EXPLORER
+# ──────────────────────────────────────────────────────────────────────────
+elif page == "🔍 Data Explorer":
+    st.subheader("Explore the underlying dataset")
+
+    f1, f2 = st.columns([2, 1])
+    with f1:
+        states_sel = st.multiselect(
+            "Filter by state", sorted(df["Estados"].dropna().unique())
+        )
+    with f2:
+        year_range = st.slider(
+            "Year range", int(df["ano"].min()), int(df["ano"].max()),
+            (int(df["ano"].min()), int(df["ano"].max())),
+        )
+
+    filtered = df[(df["ano"] >= year_range[0]) & (df["ano"] <= year_range[1])]
+    if states_sel:
+        filtered = filtered[filtered["Estados"].isin(states_sel)]
+
+    st.caption(f"Showing {len(filtered):,} of {len(df):,} records")
+    st.dataframe(
+        filtered[["ano", "Estados", "microrregiao", "area", "desmatado",
+                  "floresta", "incremento", "target"]].head(500),
+        use_container_width=True, height=260,
+    )
+
+    c1, c2 = st.columns(2, gap="large")
+    with c1:
+        st.markdown("##### Average annual increment by year")
+        trend = filtered.groupby("ano")["incremento"].mean().reset_index()
+        trend_fig = px.line(trend, x="ano", y="incremento", markers=True)
+        trend_fig.update_layout(height=360, yaxis_title="Mean incremento (km²)")
+        st.plotly_chart(trend_fig, use_container_width=True)
+
+    with c2:
+        st.markdown("##### Top states by mean annual increment")
+        top_states = (
+            filtered.groupby("Estados")["incremento"].mean()
+            .sort_values(ascending=False).head(10).reset_index()
+        )
+        bar_fig = px.bar(top_states, x="incremento", y="Estados", orientation="h",
+                          color="incremento", color_continuous_scale="Greens")
+        bar_fig.update_layout(height=360, coloraxis_showscale=False,
+                               yaxis={"categoryorder": "total ascending"})
+        st.plotly_chart(bar_fig, use_container_width=True)
+
+    st.markdown("##### Distribution of annual increment")
+    hist_fig = px.histogram(filtered, x="incremento", nbins=60, color="target",
+                              color_discrete_map={0: "#2d6a4f", 1: "#b91c1c"},
+                              labels={"target": "Class"})
+    hist_fig.update_layout(height=320, bargap=0.02)
+    st.plotly_chart(hist_fig, use_container_width=True)
+
+# ──────────────────────────────────────────────────────────────────────────
+# PAGE: ABOUT
+# ──────────────────────────────────────────────────────────────────────────
+else:
+    st.subheader("About this project")
+    st.markdown(
+        """
+**SRN:** PES1PG25CA014
+**Name:** Ajay V Mamledeshpande
+**Domain:** Agriculture | SDG 15 – Life on Land
+
+This app wraps the Logistic Regression model from `Deforestation_Prediction.ipynb`
+in an interactive interface. The model classifies a municipality-year record as
+having a **High** or **Low** annual deforestation increment relative to the dataset
+median, using six original satellite-derived land-cover measurements (area,
+already-deforested area, remaining forest, cloud cover, non-forest land, and
+water bodies) plus four engineered ratio features.
+
+**Pipeline**
+1. Merge the main dataset with micro-region and state lookup tables.
+2. Drop records with a missing target (`incremento`).
+3. Engineer ratio features (deforested, forest, cloud, non-forest ÷ total area).
+4. Binarize the target at the dataset median.
+5. Split 80/20, standardize features, and fit a Logistic Regression
+   (`max_iter=1000`, `random_state=42`).
+
+Use the sidebar to switch between making a prediction, inspecting model
+performance on the held-out test set, or exploring the raw data.
+        """
+    )
